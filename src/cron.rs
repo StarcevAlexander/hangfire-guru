@@ -1,3 +1,4 @@
+/// A parsed cron expression: minutes, hours, days, months, weekdays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CronSchedule {
     minutes: CronField,
@@ -7,17 +8,25 @@ pub struct CronSchedule {
     days_of_week: CronField,
 }
 
+/// A civil date-time for cron matching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateTime {
+    /// The calendar year.
     pub year: i32,
+    /// Month 1-12.
     pub month: u32,
+    /// Day of month 1-31.
     pub day: u32,
+    /// Hour 0-23.
     pub hour: u32,
+    /// Minute 0-59.
     pub minute: u32,
+    /// Second 0-59.
     pub second: u32,
 }
 
 impl DateTime {
+    /// Builds a date-time from parts.
     pub fn new(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> Self {
         DateTime {
             year,
@@ -29,6 +38,7 @@ impl DateTime {
         }
     }
 
+    /// The weekday index (0 = Sunday).
     pub fn day_of_week(&self) -> u32 {
         weekday_index(self.year, self.month, self.day)
     }
@@ -38,6 +48,7 @@ fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
+/// Number of days in the month, leap-year aware.
 pub fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -73,9 +84,12 @@ fn days_from_civil(year: i32, month: u32, day: u32) -> Option<i64> {
     Some(era as i64 * 146097 + day_of_era - 719468)
 }
 
+/// A cron field: any value or an explicit value list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CronField {
+    /// Matches every value (the star).
     Any,
+    /// Matches only the listed values.
     Values(Vec<u32>),
 }
 
@@ -150,6 +164,7 @@ fn parse_field(raw: &str, low: u32, high: u32, wrap_week: bool) -> Result<CronFi
 }
 
 impl CronSchedule {
+    /// Parses a five-field cron expression.
     pub fn parse(spec: &str) -> Result<CronSchedule, String> {
         let parts: Vec<&str> = spec.split_whitespace().collect();
         if parts.len() != 5 {
@@ -164,6 +179,7 @@ impl CronSchedule {
         })
     }
 
+    /// Whether the date-time satisfies every field.
     pub fn matches(&self, date: &DateTime) -> bool {
         self.minutes.contains(date.minute)
             && self.hours.contains(date.hour)
@@ -185,6 +201,7 @@ impl CronSchedule {
         }
     }
 
+    /// The next matching date-time strictly after the given one.
     pub fn next_fire_after(&self, after: &DateTime) -> Option<DateTime> {
         let mut cursor = *after;
         for _ in 0..(366 * 24 * 60) {

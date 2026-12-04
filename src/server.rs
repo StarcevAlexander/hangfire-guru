@@ -4,37 +4,55 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// A job implementation: payload in, error string on failure.
 pub type JobHandler = Arc<dyn Fn(&Value) -> Result<(), String> + Send + Sync>;
 
+/// A cron-driven recurring job definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecurringEntry {
+    /// The unique recurring key.
     pub key: String,
+    /// The cron expression.
     pub cron: String,
+    /// The handler name.
     pub name: String,
+    /// The JSON argument.
     pub payload: Value,
+    /// The computed next fire time, if resolvable.
     pub next_fire: Option<CronDateTime>,
 }
 
+/// The storage and runner for jobs, handlers and recurring entries.
 pub struct HangfireServer {
     jobs: BTreeMap<u64, JobRecord>,
     handlers: BTreeMap<String, JobHandler>,
     recurring: BTreeMap<String, RecurringEntry>,
     next_id: u64,
+    /// The retry ladder applied to failing jobs.
     pub retry_policy: RetryPolicy,
 }
 
+/// Per-state job counts for the dashboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dashboard {
+    /// Jobs waiting for a worker.
     pub enqueued: usize,
+    /// Jobs waiting for their due time.
     pub scheduled: usize,
+    /// Jobs currently executing.
     pub processing: usize,
+    /// Finished successfully.
     pub succeeded: usize,
+    /// Exhausted retries.
     pub failed: usize,
+    /// Deleted jobs.
     pub deleted: usize,
+    /// Registered recurring definitions.
     pub recurring_jobs: usize,
 }
 
 impl HangfireServer {
+    /// An empty server with the default retry policy.
     pub fn new() -> Self {
         HangfireServer {
             jobs: BTreeMap::new(),
@@ -45,6 +63,7 @@ impl HangfireServer {
         }
     }
 
+    /// Registers the handler for a job name.
     pub fn register(
         &mut self,
         name: &str,
@@ -53,6 +72,7 @@ impl HangfireServer {
         self.handlers.insert(name.to_string(), Arc::new(handler));
     }
 
+    /// Creates a job that runs as soon as a worker picks it up.
     pub fn enqueue(&mut self, name: &str, payload: Value, now: u64) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
@@ -72,6 +92,7 @@ impl HangfireServer {
         id
     }
 
+    /// Creates a job that runs after the delay.
     pub fn schedule(&mut self, name: &str, payload: Value, now: u64, delay_seconds: u64) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
@@ -91,6 +112,7 @@ impl HangfireServer {
         id
     }
 
+    /// Creates or replaces a recurring definition and recomputes its next fire.
     pub fn add_or_update_recurring(
         &mut self,
         key: &str,
@@ -114,14 +136,17 @@ impl HangfireServer {
         Ok(())
     }
 
+    /// Removes the recurring definition; false if absent.
     pub fn remove_recurring_if_exists(&mut self, key: &str) -> bool {
         self.recurring.remove(key).is_some()
     }
 
+    /// All recurring definitions sorted by key.
     pub fn recurring_jobs(&self) -> Vec<&RecurringEntry> {
         self.recurring.values().collect()
     }
 
+    /// Marks the job Deleted; false if absent.
     pub fn delete(&mut self, id: u64) -> bool {
         if let Some(job) = self.jobs.get_mut(&id) {
             if matches!(
@@ -136,6 +161,7 @@ impl HangfireServer {
         false
     }
 
+    /// Returns a finished job to the queue; false if absent.
     pub fn requeue(&mut self, id: u64, now: u64) -> bool {
         if let Some(job) = self.jobs.get_mut(&id) {
             if job.state != JobState::Deleted {
@@ -148,6 +174,7 @@ impl HangfireServer {
         false
     }
 
+    /// Runs every due job once, applying retries; returns processed ids.
     pub fn run_due(&mut self, now: u64) -> Vec<u64> {
         self.recurring_fire(now);
         let mut processed = Vec::new();
@@ -239,10 +266,12 @@ impl HangfireServer {
         }
     }
 
+    /// The job record by id.
     pub fn job(&self, id: u64) -> Option<&JobRecord> {
         self.jobs.get(&id)
     }
 
+    /// Aggregated per-state counts.
     pub fn dashboard(&self) -> Dashboard {
         let mut counts = Dashboard {
             enqueued: 0,
@@ -273,6 +302,8 @@ impl Default for HangfireServer {
     }
 }
 
+/// Converts a unix timestamp into the cron matcher's date-time.
+/// Converts a unix timestamp into the cron matcher's date-time.
 pub fn cron_datetime_from_unix(unix: u64) -> CronDateTime {
     let days = (unix / 86400) as i64;
     let seconds_of_day = unix % 86400;
@@ -287,6 +318,7 @@ pub fn cron_datetime_from_unix(unix: u64) -> CronDateTime {
     )
 }
 
+/// Converts the cron date-time back to a unix timestamp.
 pub fn to_unix(date: &CronDateTime) -> u64 {
     let serial = days_from_civil_public(date.year, date.month, date.day);
     serial * 86400 + (date.hour as u64) * 3600 + (date.minute as u64) * 60 + date.second as u64

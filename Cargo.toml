@@ -1,6 +1,6 @@
 [package]
 name = "hangfire-guru"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Hangfire-style background job engine for Rust - enqueue/schedule/recurring jobs, five-field cron schedules, automatic retries with backoff, job states (enqueued/processing/succeeded/failed/scheduled/deleted), requeue/delete and dashboard statistics over an in-memory storage"
 license = "MIT OR Apache-2.0"
